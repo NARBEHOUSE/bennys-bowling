@@ -9,10 +9,10 @@ A community modification of the original “Benny’s Bowling” by iliagrigorev
 - Dedicated to @BEAMINBENNY
 
 ## What’s new in this Accessible Edition
-- Switch‑access menus: Space scans forward; hold Space ≥3s scans backward every 2s; Enter selects/toggles.
-- At the start of each ball, scan to **Bowling ball** or **Pause**. Use Space to step or let Auto Scan move the highlight. Press Enter to select.
-- Hold Space to move the ball and press Enter to lock its position. Hold Space to aim and press Enter again to lock the angle. With Auto Scan, movement and aiming sweep automatically.
-- With the angle locked, scan to **Bowl**, **Pause**, or **Re-aim**. On Bowl, hold Enter to charge and release to throw. A tap gives a weak throw and five seconds gives full power. Five rising notes track the charge and a repeating chirp marks full power.
+- In Hub Settings, choose your Scan and Select buttons and whether actions happen on press or release. Space and Enter are the defaults.
+- Scan to **Bowling ball** or **Pause** and use Select to choose. With Auto Scan, the highlight moves for you.
+- Use Select to lock the ball position and again to lock the angle. With hold shortcuts and two switches, hold Scan to move or aim. In tap play or Auto Scan, watch the sweep. Step-by-step controls let you adjust the aim yourself.
+- Choose **Bowl**, **Pause** or **Re-aim**. With hold shortcuts, hold Select on Bowl and release to throw. With tap controls, select Bowl to start charging, then use Select again to throw. Power starts at zero, rises to full, waits there for a second, then falls to zero and repeats. For smaller adjustments, turn on step-by-step aiming and charging in the Hub.
 - Text‑to‑Speech: English voices only (up to 8). Speaks menu focus, settings changes (ball style, alley theme), outcomes (“Strike!”), frame announcements, and final score. TTS cancels prior utterances to stay clear.
 - You can pause before selecting the ball or after locking your aim. Continue returns you to a locked aim without throwing. You can also click or tap Pause. The pause menu offers Continue, Settings, Main Menu and Help.
 - 1–4 Players: hot‑seat on the centre lane. Each player picks a ball colour and keeps their own scoresheet; the game names whose turn it is, skips finished players, and ranks everyone at the end. Keyboard scanning works on menus.

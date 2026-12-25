@@ -34,6 +34,8 @@ var deckLight = null, laneLight = null;   // lamps over the pin deck and mid-lan
 var pauseUIButton = null, bowlPowerButton, bowlAimButton;
 // A switch locks the angle before a separate press can start a throw.
 var lockingAim = false, shotChoice = false, powerPointer = null;
+var tapBowlCharging = false;
+var tapBowlMeter = null;
 var themeEnv = null; // environment meshes (floor, walls, backdrop)
 var touchPoint, raycaster, pickPoint, dragPoint, releaseVector, pickSphere;
 var ballProtoMesh, pinProtoMesh;
@@ -723,12 +725,12 @@ function init() {
 	].join(';');
 	helpTipsDiv.innerHTML = [
 		'<div data-tips="full">Drag ball to position; drag forward to throw.</div>',
-		'<div data-tips="full" data-tips-mode="scan">Space = scan (hold to scan backwards), Enter = select the ball or Pause.</div>',
-		'<div data-tips="full" data-tips-mode="ball">Space = move or aim. Enter locks position, then aim. Choose Bowl, Pause, or Re-aim.</div>',
-		'<div data-tips="brief" data-tips-mode="scan" style="display:none">Space = scan &middot; Enter = select</div>',
-		'<div data-tips="brief" data-tips-mode="ball" style="display:none">Space = move or aim &middot; Enter locks position, then aim</div>',
-		'<div data-tips="full" data-tips-mode="shot">Hold Enter on Bowl to charge. Release to roll.</div>',
-		'<div data-tips="brief" data-tips-mode="shot" style="display:none">Hold Enter on Bowl &middot; release to roll</div>'
+		'<div data-tips="full" data-tips-mode="scan"></div>',
+		'<div data-tips="full" data-tips-mode="ball"></div>',
+		'<div data-tips="brief" data-tips-mode="scan" style="display:none"></div>',
+		'<div data-tips="brief" data-tips-mode="ball" style="display:none"></div>',
+		'<div data-tips="full" data-tips-mode="shot"></div>',
+		'<div data-tips="brief" data-tips-mode="shot" style="display:none"></div>'
 	].join('');
 	container.appendChild(helpTipsDiv);
 
@@ -753,7 +755,7 @@ function init() {
 	}
 	bowlPowerButton = shotButton('BOWL', 108);
 	bowlAimButton = shotButton('RE-AIM', 12);
-	bowlAimButton.onclick = function () { if (shotChoice && !charging) adjustAim(); };
+	bowlAimButton.onclick = function () { if (shotChoice && (!charging || tapBowlCharging)) adjustAim(); };
 	bowlPowerButton.onpointerdown = function (event) {
 		if (!shotChoice || charging || event.button !== 0 || bowlKeys.Enter || bowlKeys.Space || gameState !== 'playing') return;
 		bowlPowerButton.setPointerCapture(event.pointerId);
@@ -837,6 +839,7 @@ function applyBallStylesToPlayers() {
 // Clear anything left over from the previous player's shot so nobody inherits a
 // half-finished aim or a live charge.
 function resetShotState() {
+	if (tapBowlCharging) cancelCharge();
 	aimingMode = false;
 	aimHeld = false;
 	spaceHeld = false;
@@ -1408,7 +1411,8 @@ function bowlChoiceContext(){
  if(gameState==='menu'&&mainMenuDiv?.style.display==='flex')return{key:'main',entries:mainMenuItems.map(el=>({el})),host:mainMenuDiv};
  if(gameState==='paused')return{key:'pause',entries:pauseMenuItems.map(el=>({el})),host:pauseMenuDiv};
  if(shotChoice && gameState==='playing')return{key:'shot',entries:[
-  {el:bowlPowerButton,id:'bowl',label:'Hold to bowl'}, {el:pauseUIButton,id:'pause',label:'Pause'}, {el:bowlAimButton,id:'aim',label:'Re-aim'}
+  {el:bowlPowerButton,id:'bowl',label:() => tapBowlEnabled() ? (tapBowlCharging ? 'Roll now' : 'Bowl. Press to start power') : 'Hold to bowl'},
+  {el:pauseUIButton,id:'pause',label:'Pause'}, {el:bowlAimButton,id:'aim',label:'Re-aim'}
  ],host:document.body};
  if(gameplayScanActive())return{key:'ball',entries:[{el:bowlBallLabel},{el:pauseUIButton}],host:document.body};
  return null;
@@ -1424,7 +1428,7 @@ function syncBowlChoice(force=false){
  },onSelect(item,state,context){if(context.key==='main')handleMainMenuEnter();else if(context.key==='pause')handlePauseMenuEnter();else if(context.key==='settings')handleSettingsEnter();else if(context.key==='setup')handleSetupEnter();else if(context.key==='shot')selectShotChoice(item.id);else handleGameplayScanEnter(true);syncBowlChoice(true);if(['settings','setup'].includes(context.key)&&bowlChoice.context.key===context.key)bowlChoice.announce();}});
  const seen=new Map();const mapped=c.entries.filter(e=>e.el&&!e.el.disabled).map((e,i)=>{if(c.key==='shot')return{id:e.id,label:e.label,element:e.el,position:i};const label=()=>c.key==='ball'?GAMEPLAY_SCAN_ITEMS[i]:e.el.textContent;const base=c.key==='ball'?String(i):e.el.id||e.el.firstChild?.textContent||label(),n=seen.get(base)||0;seen.set(base,n+1);const item={id:base+':'+n,label,element:e.el,labelElement:e.el.firstElementChild?.tagName==='DIV'?e.el.firstElementChild:e.el,position:i};
  if(c.key!=='ball'&&!e.el.__choiceClick){const original=e.el.onclick;e.el.__choiceClick=true;e.el.onclick=function(event){bowlChoice?.align(item.id);const result=original?.call(this,event);syncBowlChoice(true);return result;};}return item;});
- const fresh=bowlChoiceKey!==c.key;bowlChoiceKey=c.key;bowlChoice.sync({key:c.key,items:mapped,statusHost:bowlChoiceHost},{fresh});bowlChoice.setInputHeld(!!bowlKeys.Space||!!bowlKeys.Enter||enterHeld||spaceHeld);
+ const fresh=bowlChoiceKey!==c.key;bowlChoiceKey=c.key;bowlChoice.sync({key:c.key,items:mapped,statusHost:bowlChoiceHost},{fresh});bowlChoice.setInputHeld(tapBowlCharging||!!bowlKeys.Space||!!bowlKeys.Enter||enterHeld||spaceHeld);
 }
 function cancelBowlChoiceInput() {
 	if (lockingAim || shotChoice) {
@@ -1500,6 +1504,9 @@ function bowlChoiceUp(event) {
 	return true;
 }
 document.addEventListener('narbe-input-cancelled',cancelBowlChoiceInput);window.addEventListener('blur',cancelBowlChoiceInput);
+document.addEventListener('visibilitychange', function () {
+	if (document.hidden && tapBowlCharging) cancelBowlChoiceInput();
+});
 
 function updateScene(dt) {
 	if (imitations) {
@@ -1512,7 +1519,7 @@ function updateScene(dt) {
 	syncBowlChoice();
 	if(shotChoice && gameState==='playing'){setBallScanHighlight(false);}
 	else if(gameplayScanActive()){applyGameplayScanFocus(false);updateBallScanPulse(clock.getElapsedTime());}
-	else{setBallScanHighlight(false);setPauseScanHighlight(false);}
+	else{setBallScanHighlight(false);setPauseScanHighlight(!!window.NarbeGameTap?.pauseSelected);}
 	if(gameState==='menu'||gameState==='paused')return;
 
 	var localPlayer = getLocalPlayer();
@@ -1520,26 +1527,25 @@ function updateScene(dt) {
 			&& !pickingBall && !positioningBall && !rollingBall) {
 		var sm = (typeof NarbeScanManager !== 'undefined') ? NarbeScanManager : null;
 		var t = (typeof clock.getElapsedTime === 'function') ? clock.getElapsedTime() : 0.0;
-		// Use slower oscillation for auto-scan to make timing easier
-		var isAuto = (sm && sm.getSettings().autoScan);
-		
-		var T = isAuto ? 10.0 : 20.00; // Auto: Faster/Normal speed? User said "oscillate on its own". Manual uses hold. 
-        // Wait, T=20 is slower. T=10 is faster.
-        // Original code had T=20.00 "Doubled from 10.00".
-        // Let's stick to T=20.00 for accessibility unless requested otherwise. 
+		// A switch tap can land entirely between frames. Let the ball and
+		// angle sweep on their own until the player locks each one.
+		var live = tapBowlEnabled() && window.NarbeGameTap;
+		var isAuto = ballSelected && (live || (sm && sm.getSettings().autoScan));
+		var sweepTime = live ? live.sweepTime(t) : t;
+		var T = isAuto ? 10.0 : 20.0;
 
 		var omega = 2.0 * Math.PI / T;
 		
 		// Position oscillation
 		// Manual: spaceHeld. Auto: always oscillates if not yet aiming.
-		if (!aimingMode && (spaceHeld || isAuto)) {
+		if (!aimingMode && (spaceHeld || (isAuto && !live?.shot?.frozen()))) {
 			// For auto, we treat start time as 0 unless we want to sync phase. 
 			// Simpler to just use t.
 			var Apos = BALL_POSITION_MAX;
 			var effectiveStart = spaceHeld ? spaceStartTime : 0.0;
 			var effectivePhase = spaceHeld ? spacePhase : 0.0;
 			
-			var tauPos = Math.max(0.0, t - effectiveStart);
+			var tauPos = Math.max(0.0, sweepTime - effectiveStart);
 			var x = Apos * Math.sin(omega * tauPos + effectivePhase);
 			localPlayer.physics.positionBall(x, false);
 		}
@@ -1547,12 +1553,12 @@ function updateScene(dt) {
 		// Aim oscillation
 		// Manual: aimHeld. Auto: oscillates if aimingMode is active and not yet charging to throw.
 		if (aimingMode) {
-			if (!lockingAim && !shotChoice && (aimHeld || (isAuto && !charging))) {
+			if (!lockingAim && !shotChoice && (aimHeld || (isAuto && !charging && !live?.shot?.frozen()))) {
 				var Aaim = BALL_ANGLE_MAX;
 				var effectiveStartA = aimHeld ? aimStartTime : 0.0;
 				var effectivePhaseA = aimHeld ? aimPhase : 0.0;
 				
-				var tauAim = Math.max(0.0, t - effectiveStartA);
+				var tauAim = Math.max(0.0, sweepTime - effectiveStartA);
 				currentAimAngle = Aaim * Math.sin(omega * tauAim + effectivePhaseA);
 			}
 			updateAimHelper(localPlayer);
@@ -1565,10 +1571,7 @@ function updateScene(dt) {
 
 		// Update charge bar while charging
 		if (aimingMode && charging) {
-			var now = t;
-			var held = Math.max(0.0, now - chargeStartTime);
-			var k = Math.min(1.0, held / CHARGE_TIME_MAX);
-			var kVis = Math.pow(k, CHARGE_POWER_CURVE);
+			var kVis = bowlPower(t);
 			if (chargeBar && chargeFill) {
 				chargeBar.style.display = "block";
 				chargeFill.style.width = Math.round(kVis * 100) + "%";
@@ -1731,12 +1734,7 @@ function handleGameInputDown() {
 
 	// AUTO SCAN: Input confirms position -> go to Aim
 	if (isAuto && !aimingMode && !charging) {
-		aimingMode = true;
-		playSfx('sound/select.wav', 0.6);
-		// Reset aim angle to center
-		currentAimAngle = 0.0;
-		ensureAimHelper(localPlayer);
-		updateAimHelper(localPlayer);
+		lockBallPosition(localPlayer);
 		return;
 	}
 
@@ -1755,6 +1753,7 @@ function handleGameInputDown() {
 // Abandon a charge in progress without bowling. Used when the tremor filter
 // rejects the press that started it, and whenever gameplay is interrupted.
 function cancelCharge() {
+	if (tapBowlCharging) setTapBowlCharging(false);
 	charging = false;
 	if (typeof BowlCues !== 'undefined') BowlCues.stopCharge();
 	if (chargeBar) chargeBar.style.display = "none";
@@ -1789,9 +1788,8 @@ function handleGameInputUp() {
 			currentAimAngle = BALL_ANGLE_MAX * Math.sin(omega * tauAim + aimPhase);
 		}
 
-		var held = Math.max(0.0, now - chargeStartTime);
-		var k = Math.min(1.0, held / CHARGE_TIME_MAX);
-		var kPow = Math.pow(k, CHARGE_POWER_CURVE);
+		var kPow = bowlPower(now);
+		if (tapBowlCharging) setTapBowlCharging(false);
 		var velocity = BALL_VELOCITY_MIN + (BALL_VELOCITY_MAX - BALL_VELOCITY_MIN) * kPow;
 		
 		localPlayer.physics.releaseBall(velocity, currentAimAngle);
@@ -2227,7 +2225,7 @@ function onDocumentKeyUp(event) {
 			bowlChoice.announce('Aim locked. Choose Bowl, Pause, or Re-aim.');
 		} else {
 			handleGameInputUp();
-			if (aimingMode) speakText('Aim. Press Enter to lock.');
+			if (aimingMode) speakText('Aim. Press ' + window.NarbeSwitchInput.label('select') + ' to lock.');
 		}
 	}
 }
@@ -2417,7 +2415,7 @@ function buildMenus() {
 		row.style = "display:flex; align-items:center; justify-content:space-between; margin:10px 0; padding:8px 10px; border:2px solid #00ff99; border-radius:8px; background: rgba(0, 20, 14, 0.35); box-shadow: 0 0 8px #00ff99 inset;";
 		var left = document.createElement('div'); left.textContent = getLabel(); left.style = 'color:#00ffcc; font-weight:800; letter-spacing:1px;';
 		var rightWrap = document.createElement('div'); rightWrap.style = 'display:flex; align-items:center; gap:10px;';
-		var val = document.createElement('div'); val.textContent = getValue(); val.style = 'font-weight:700; color:#cffff6;';
+		var val = document.createElement('div'); val.className = 'setting-value'; val.textContent = getValue(); val.style = 'font-weight:700; color:#cffff6;';
 		rightWrap.appendChild(val);
 		var swatch = null;
 		if (withSwatch) {
@@ -2538,13 +2536,17 @@ function buildMenus() {
 	var voiceRow = makeRow(()=>'Voice', ()=> getVoiceName(), ()=>{ cycleVoice(); voiceRow._update(); }, false);
 	var autoScanRow = makeRow(()=>'Auto Scan', ()=> (window.NarbeScanManager && window.NarbeScanManager.getSettings().autoScan) ? 'ON' : 'OFF', ()=>{
 		if (window.NarbeScanManager) {
-			window.NarbeScanManager.toggleAutoScan();
-			var newState = window.NarbeScanManager.getSettings().autoScan;
-			speakText(newState ? 'Auto scan on' : 'Auto scan off');
-			autoScanRow._update();
-			scanSpeedRow._update();
+			if (!window.NarbeScanManager.toggleAutoScan()) {
+				speakText(window.NarbeScanManager.getSettings().autoScan ? 'Auto scan on' : 'Auto scan off');
+			}
 		}
 	}, false);
+	autoScanRow.id = 'bowling-auto-scan';
+	// A confirmation can finish in the shared switch handler, after this row's click.
+	window.NarbeScanManager?.subscribe(() => {
+		autoScanRow._update();
+		scanSpeedRow?._update();
+	});
 	var scanSpeedRow = makeRow(()=>'Scan Speed', ()=> (window.NarbeScanManager ? (window.NarbeScanManager.getScanInterval()/1000).toFixed(1)+'s' : '2.0s'), ()=>{
 		if (window.NarbeScanManager) {
 			window.NarbeScanManager.cycleScanSpeed();
@@ -2759,6 +2761,11 @@ function applySettingsFocus() {
 		el.style.outline = focused ? '3px solid #00ff99' : 'none';
 		el.style.boxShadow = focused ? '0 0 14px #00ff99' : 'none';
 		el.style.background = focused ? '#00ff99' : 'rgba(0, 20, 14, 0.35)';
+		if (el.tagName === 'BUTTON') {
+			el.style.color = focused ? '#000000' : '#00ff99';
+			if (!focused) el.style.background = '#000000';
+			return;
+		}
 		// Tweak child text colors for contrast
 		var left = el.firstChild; var right = el.lastChild; // as constructed
 		if (left && left.style) left.style.color = focused ? '#000000' : '#00ffcc';
@@ -3025,6 +3032,9 @@ function handleGameplayScanEnter(fromChoice=false) {
 }
 
 function paintShotChoices(index) {
+	if (tapBowlCharging && index !== 0) cancelCharge();
+	// The live power cue has the only switch highlight during step charging.
+	if (tapBowlCharging && window.NarbeShot?.incremental()) index = -1;
 	[bowlPowerButton, pauseUIButton, bowlAimButton].forEach(function (button, i) {
 		var on = index === i;
 		button.style.outline = on ? '3px solid #00ff99' : 'none';
@@ -3036,6 +3046,7 @@ function paintShotChoices(index) {
 }
 
 function setShotChoice(active) {
+	if (!active && tapBowlCharging) cancelCharge();
 	shotChoice = active;
 	var visible = active && gameState === 'playing';
 	bowlPowerButton.style.display = bowlAimButton.style.display = visible ? 'block' : 'none';
@@ -3047,13 +3058,139 @@ function setShotChoice(active) {
 function adjustAim() {
 	setShotChoice(false);
 	syncBowlChoice();
-	speakText('Aim. Press Enter to lock.');
+	speakText(window.NarbeShot?.incremental() ? 'Aim left, Aim right or Lock aim.' :
+		'Aim. Press ' + (window.NarbeSwitchInput?.label?.('select') || 'Enter') + ' to lock.');
+}
+
+function lockBallPosition(player) {
+	aimingMode = true;
+	playSfx('sound/select.wav', 0.6);
+	currentAimAngle = 0.0;
+	ensureAimHelper(player);
+	updateAimHelper(player);
+}
+
+function installBowlSwitches() {
+	if (!window.NarbeSwitchInput?.desktop) return;
+	let stoppedAt = null, stoppedSeconds = 0;
+	const pilot = window.NarbeGameTap = {
+		active: () => gameState === 'playing' && ballSelected && !lockingAim &&
+			!pickingBall && !positioningBall && !rollingBall && tapBowlEnabled() &&
+			((!shotChoice && !charging) || (tapBowlCharging && window.NarbeShot?.incremental())) &&
+			getLocalPlayer()?.physics.simulationActive === false,
+		identity: () => tapBowlCharging ? 'power' : aimingMode ? 'aim' : 'position',
+		sweepTime(t) {
+			// The original sweeps use an absolute clock. Subtract time spent on
+			// Pause so returning to the shot cannot jump across the lane.
+			if (pilot.shot?.frozen()) stoppedAt ??= t;
+			else if (stoppedAt !== null) {
+				stoppedSeconds += t - stoppedAt;
+				stoppedAt = null;
+			}
+			return t - stoppedSeconds;
+		}
+	};
+	pilot.shot = window.NarbeShot?.create({
+		highlight(item, state = {}, value) {
+			pilot.pauseSelected = item?.id === 'pause';
+			pilot.tip = state.parked ? 'Parked' : !item ? '' :
+				[item.label, value, state.braked ? 'Scan paused' : ''].filter(Boolean).join(' · ');
+			if (pilot.active()) setPauseScanHighlight(pilot.pauseSelected);
+			updateHelpTipsMode();
+		},
+		active: pilot.active,
+		label: () => tapBowlCharging ? 'Roll' : aimingMode ? 'Lock aim' : 'Lock position',
+		directions: () => tapBowlCharging ? ['Less power','More power'] :
+			aimingMode ? ['Aim left','Aim right'] : ['Move left','Move right'],
+		adjust(delta) {
+			if (tapBowlCharging) {
+				tapBowlMeter.power = Math.max(0,Math.min(100,tapBowlMeter.power + delta * 5));
+				return tapBowlMeter.power + ' percent';
+			}
+			const player = getLocalPlayer();
+			if (aimingMode) {
+				// Positive lane angles point left. A quarter degree moves the
+				// projected line about eight centimetres at the head pin.
+				currentAimAngle = Math.max(-BALL_ANGLE_MAX, Math.min(BALL_ANGLE_MAX,
+					currentAimAngle - delta * Math.PI / 720));
+				updateAimHelper(player);
+				const degrees = Math.round(currentAimAngle * 720 / Math.PI) / 4;
+				return degrees ? Math.abs(degrees) + (Math.abs(degrees) === 1 ? ' degree ' : ' degrees ') +
+					(degrees > 0 ? 'left' : 'right') : 'Straight ahead';
+			}
+			const n = Math.max(-10,Math.min(10,Math.round(player.physics.releasePosition / BALL_POSITION_MAX * 10) + delta));
+			player.physics.positionBall(n * BALL_POSITION_MAX / 10, false);
+			return n ? Math.abs(n) + (Math.abs(n) === 1 ? ' space ' : ' spaces ') + (n < 0 ? 'left' : 'right') : 'Center';
+		},
+		speak: text => speakText(text),
+		pause: () => { openPauseMenu(); syncBowlChoice(true); }
+	});
+	window.addEventListener('narbe-tap-action', ({detail}) => {
+		if (!pilot.active() || detail.code !== 'Enter') return;
+		if (tapBowlCharging) {
+			selectShotChoice('bowl');
+			syncBowlChoice(true);
+		} else if (!aimingMode) {
+			lockBallPosition(getLocalPlayer());
+			speakText(window.NarbeShot?.incremental() ? 'Aim left, Aim right or Lock aim.' :
+				'Aim. Press ' + window.NarbeSwitchInput.label('select') + ' to lock.');
+		} else {
+			setShotChoice(true);
+			syncBowlChoice(true);
+			bowlChoice.announce('Aim locked. Choose Bowl, Pause, or Re-aim.');
+		}
+	});
+}
+installBowlSwitches();
+
+function tapBowlEnabled() {
+	if (!window.NarbeSwitchInput?.desktop) return false;
+	const prefs = window.NarbeScanManager?.getSwitchPreferences?.();
+	return prefs?.selectionActivation === 'press' || prefs?.longPressShortcuts === false;
+}
+
+function setTapBowlCharging(active) {
+	tapBowlCharging = active;
+	tapBowlMeter = active ? { cycle:window.NarbeShot.cycle(), time:chargeStartTime, level:0, power:0 } : null;
+	bowlPowerButton.textContent = active ? 'ROLL' : 'BOWL';
+	// Auto must stay on Bowl, including after lifting the starting switch.
+	bowlChoice?.setInputHeld(active);
+}
+
+// Use the same value for the meter, audio cues and the ball's release speed.
+function bowlPower(now) {
+	if (!tapBowlCharging) {
+		const held = Math.max(0, now - chargeStartTime);
+		return Math.pow(Math.min(1, held / CHARGE_TIME_MAX), CHARGE_POWER_CURVE);
+	}
+	const m = tapBowlMeter;
+	if (window.NarbeShot.incremental()) return m.power / 100;
+	const dt = Math.max(0, now - m.time);
+	m.time = now;
+	m.level = m.cycle.advance(m.level, 1, dt / CHARGE_TIME_MAX, dt);
+	return Math.pow(m.level, CHARGE_POWER_CURVE);
 }
 
 function selectShotChoice(id) {
+	if (powerPointer !== null && id !== 'pause') return;
 	if (id === 'pause') openPauseMenu();
 	else if (id === 'aim') adjustAim();
-	else if (id === 'bowl' && charging) handleGameInputUp();
+	else if (id === 'bowl') {
+		// The shared scanner commits on fresh downs in On Press, or on matching
+		// ups in On Release when long-press shortcuts are disabled.
+		// Reuse the game's clock, power curve and release physics for both modes.
+		if (tapBowlEnabled() && !charging) {
+			handleGameInputDown();
+			if (charging) {
+				setTapBowlCharging(true);
+				bowlChoice.announce(window.NarbeShot.incremental() ? 'Choose More power, Less power or Roll.' :
+					'Power rises and falls. Select again to roll.');
+			}
+		} else if (charging) {
+			if (tapBowlCharging !== tapBowlEnabled()) { cancelCharge(); return; }
+			handleGameInputUp();
+		}
+	}
 }
 
 // Space moves, Enter locks position, Space aims, Enter locks the aim.
@@ -3067,7 +3204,8 @@ function selectBallForPlay(announce) {
 	setBallScanHighlight(false);
 	setPauseScanHighlight(false);
 	updateHelpTipsMode();
-	if (announce) speakText('Move the ball');
+	if (announce) speakText(window.NarbeShot?.incremental() ? 'Move left, Move right or Lock position.' :
+		tapBowlEnabled() ? 'Press ' + window.NarbeSwitchInput.label('select') + ' to lock the ball position.' : 'Move the ball');
 }
 
 // The pause button is a DOM node, so it takes exactly the focus treatment the
@@ -3473,7 +3611,7 @@ function updateAimCue(player) {
 	if (typeof BowlCues === 'undefined') return;
 	var active = player && !player.physics.simulationActive && !charging
 			&& !lockingAim && !shotChoice
-			&& (aimingMode || spaceHeld);
+			&& (aimingMode || spaceHeld || (ballSelected && tapBowlEnabled()));
 	if (!active) { BowlCues.stopAim(); return; }
 	var target = aimCueTarget(player);
 	BowlCues.updateAim(target.error, AIM_CUE_RANGE, target.onTarget);
@@ -3659,6 +3797,25 @@ function layoutHelpTips() {
 		// A hint line tagged with a layer only shows while that layer has the
 		// controls, so the player is never told to aim while they are scanning.
 		var mode = shotChoice ? 'shot' : ballSelected ? 'ball' : 'scan';
+		const {scan, select, auto, tap, incremental, reverse} = window.NarbeSwitchInput.hints();
+		const moving = auto || tap;
+		const scanHint = auto ? 'Auto Scan' : scan + ' scans' + (reverse && !narrow ? ' (hold to scan backwards)' : '');
+		let tip;
+		if (mode === 'shot') {
+			tip = incremental && tap ? 'Choose Bowl, adjust power, then Roll.' :
+				tap ? 'Select Bowl to charge. Select again to roll.' :
+				'Hold ' + select + ' on Bowl to charge. Release to roll.';
+		} else if (mode === 'scan' || (tap && incremental)) {
+			tip = scanHint + ' · ' + select + ' selects' + (!narrow && mode === 'scan' ? ' the ball or Pause.' : '');
+		} else {
+			tip = (moving ? '' : scan + ' moves or aims. ') + select + ' locks position, then aim.' +
+				(tap && !auto ? ' ' + scan + ' scans to Pause.' : '');
+		}
+		const liveTip = window.NarbeGameTap?.tip;
+		if (liveTip && window.NarbeGameTap.active()) tip = liveTip;
+		helpTipsDiv.querySelectorAll('[data-tips-mode="' + mode + '"]').forEach(function (el) {
+			if (el.textContent !== tip) el.textContent = tip;
+		});
 		var wrongLayer = function (el) {
 			var m = el.getAttribute('data-tips-mode');
 			return !!m && m !== mode;
